@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.monugolgappa2612.golgappaking",
+        "sha256_cert_fingerprints": ["FB:14:03:CE:81:48:2A:8E:25:D3:54:F6:99:EE:F5:F9:66:72:D5:60:F1:0E:7C:7C:76:C8:2A:AE:6C:CD:B5:D0"]
+      }
+    }]
