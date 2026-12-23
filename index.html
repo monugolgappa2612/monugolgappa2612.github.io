@@ -1,0 +1,207 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Golgappa King</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#17134a">
+<meta name="claude:search" content="Golgappa King is a Hinglish catching arcade game across Delhi, Mumbai, Kolkata, Patna and Gaya with 25 levels, boss fights and an upgrade shop. Drag or use arrow keys to catch golgappas and dodge chillies. A pani puri catch game.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* one-screen arcade: canvas fills the frame, menus overlay it */
+:root{color-scheme:dark;--sky:#17134a;--ink:#fff6e0;--mango:#ffb62e;--dim:#4b458a;--font:'Baloo 2',system-ui,sans-serif}
+html,body{height:100%;margin:0}
+body{background:var(--sky);color:var(--ink);font-family:var(--font);display:flex;justify-content:center;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));box-sizing:border-box;overflow:hidden}
+#wrap{position:relative;width:100%;max-width:460px;height:100%}
+canvas{width:100%;height:100%;display:block;touch-action:none;border-radius:12px}
+#panel{position:absolute;inset:0;overflow-y:auto;padding:16px 10px;text-align:center;background:rgba(23,19,74,.95);border-radius:12px}
+#panel[hidden]{display:none}
+h1{margin:0;font-size:2rem;line-height:1.2;color:var(--mango)}
+h2{margin:12px 0 4px;font-size:1.15rem;text-align:left}
+p{margin:6px 0}
+.row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+button{font:800 1.1rem var(--font);background:var(--mango);color:var(--sky);border:0;border-radius:12px;padding:8px;cursor:pointer}
+button:disabled{background:var(--dim);color:#b9b4e6;cursor:default}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.wide{display:block;width:100%;margin-top:8px}
+.road{position:relative;height:370px}
+.road svg{position:absolute;inset:0;width:100%;height:100%}
+.road button{position:absolute;width:62px;height:62px;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 5px 0 rgba(0,0,0,.35);line-height:1.05;padding:0}
+.road small{display:block;font-size:.8rem}
+input{font:800 1.1rem var(--font);width:100%;box-sizing:border-box;border-radius:12px;border:2px solid var(--mango);padding:8px 12px;background:var(--ink);color:var(--sky)}
+.log{display:flex;flex-direction:column;gap:6px;margin:10px 0;text-align:left}
+.log p{margin:0;padding:6px 12px;border-radius:12px;background:var(--dim);max-width:85%;overflow-wrap:anywhere}
+.log p.me{align-self:flex-end;background:var(--mango);color:var(--sky)}
+.banner{margin:14px 0 2px;border-radius:12px;padding:6px;font-weight:800}
+</style>
+<div id="wrap">
+<canvas id="c" aria-label="Golgappa King game"></canvas>
+<div id="panel"></div>
+</div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),panel=document.getElementById('panel');
+const CITY=[
+{n:'Delhi',tw:'Seedha shuru, garam haath',bg:'#231c66'},
+{n:'Mumbai',tw:'Baarish mein sab tez girta hai',bg:'#12405c'},
+{n:'Kolkata',tw:'Hawa se golgappe lehrate hain',bg:'#5a2350'},
+{n:'Patna',tw:'Golgappa chor bandar se bacho',bg:'#1f4d36'},
+{n:'Gaya',tw:'Dhund mein nazar tez rakho',bg:'#4a3a2a'}];
+const SHOP={bowl:{n:'Badi katori',c:[60,150,300]},magnet:{n:'Magnet',c:[80,200,400]},life:{n:'Extra jaan',c:[120,300]}};
+let sv={open:0,coins:0,bowl:0,magnet:0,life:0};
+try{Object.assign(sv,JSON.parse(localStorage.getItem('gk-save'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('gk-save',JSON.stringify(sv))}catch(e){}};
+let W=0,H=0,ac,s={on:false,lv:0,x:.5,items:[],pops:[]};
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',size);size();
+function beep(f,d=.1,type='sine'){try{const o=ac.createOscillator(),v=ac.createGain();o.type=type;o.frequency.value=f;v.gain.setValueAtTime(.12,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function btn(text,fn,off,cls){const b=document.createElement('button');b.textContent=text;b.onclick=fn;b.disabled=!!off;if(cls)b.className=cls;return b}
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function show(...kids){panel.replaceChildren(...kids);panel.hidden=false;panel.scrollTop=0}
+const N=()=>sv.name||'Dost';
+function form(label,hint,max,done){const f=document.createElement('form'),i=document.createElement('input'),b=el('button',label);i.placeholder=hint;i.maxLength=max;i.setAttribute('aria-label',hint);b.className='wide';f.append(i,b);f.onsubmit=e=>{e.preventDefault();const v=i.value.trim();if(v){i.value='';done(v)}};return f}
+function ask(){show(el('h1','Golgappa King'),el('p','Khel shuru karne se pehle apna pyara sa naam batao!'),form('Aage badho','Aapka naam',12,v=>{sv.name=v;chatLog=[];save();map()}))}
+let paheli=null,chatLog=[];
+const PAHELI=[['Hara hoon par patta nahi, nakal karta hoon par bandar nahi. Main kaun?','tota'],['Ek thaal moti se bhara, sabke sir par ulta dhara. Kya?','aasman'],['Kaali hoon par koyal nahi, lambi hoon par dandi nahi. Main kaun?','choti']];
+const JOKE=['Teacher: homework kahan hai? Bachha: golgappe ke paani mein beh gaya!','Golgappa doctor ke paas kyun gaya? Kyunki andar se khokhla mehsoos kar raha tha.','Mirchi school kyun nahi jaati? Sab use dekh kar paani maangte hain.'];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function reply(t){const q=t.toLowerCase(),has=r=>r.test(q);
+if(has(/marna|mar jau|suicide|maarta|maarti|darr lag|bahut dukhi|udaas|rona/))return 'Ye sunkar mujhe fikar hui, '+N()+'. Abhi kisi bade ko batao jispar bharosa ho. India mein Childline 1098 par muft phone kar sakte ho.';
+if(has(/phone|number|address|ghar kahan|school ka naam|password|otp/))return 'Apna number, pata, school ya password kisi ko chat mein mat batana. Mujhe bhi nahi!';
+if(paheli){const a=paheli;paheli=null;return q.includes(a)?'Wah '+N()+'! Bilkul sahi!':'Sahi jawab tha: '+a+'. Ek aur ke liye likho paheli.'}
+if(has(/paheli|riddle/)){const p=pick(PAHELI);paheli=p[1];return p[0]}
+if(has(/joke|chutkula|hasa/))return pick(JOKE);
+if(has(/tip|help|kaise jeet|mushkil|haar/))return 'Tip: har golgappe ke peeche mat bhago, pehle mirchi ka raasta dekho. 12 ka combo banao to Fever milega.';
+if(has(/naam|name|kaun ho/))return 'Main '+N()+' ka golgappa dost hoon, aur aap '+N()+'!';
+if(has(/kaise ho|kya haal/))return 'Ekdum karara! Aap kaise ho?';
+if(has(/hello|hi\b|hey|namaste/))return 'Namaste '+N()+'! Joke, paheli ya game tip chahiye?';
+if(has(/bye|alvida/))return 'Bye '+N()+'! Phir khelne aana.';
+if(has(/accha|achha|theek|badhiya|mast/))return 'Sunkar maza aaya! Paheli khelein?';
+return 'Ye mujhe abhi nahi aata. Joke, paheli ya tip likh kar dekho.'}
+function chat(){if(!chatLog.length)chatLog=[['Namaste '+N()+'! Main aapka golgappa dost hoon. Joke, paheli ya tip, kya sunoge?',0]];
+const box=el('div','');box.className='log';
+const add=(t,me)=>{const p=el('p',t);if(me){p.className='me';p.textContent=N()+': '+t}box.append(p)};chatLog.forEach(m=>add(...m));
+const send=v=>{for(const m of[[v,1],[reply(v),0]]){chatLog.push(m);add(...m)}panel.scrollTop=panel.scrollHeight};
+const row=el('div','');row.className='row';row.style.gridTemplateColumns='repeat(3,1fr)';for(const q of['Joke','Paheli','Tip'])row.append(btn(q,()=>send(q)));
+show(el('h1',N()+' ka dost'),box,row,form('Bhejo','Yahan likho',100,send),btn('Wapas',map,false,'wide'));panel.scrollTop=panel.scrollHeight}
+function map(){
+const kids=[el('h1',N()+' Golgappa King'),el('p',N()+', aapke sikke: '+sv.coins+'. 12 ka combo banao aur FEVER chalu!'),btn(N()+' ka dost: baat karo',chat,false,'wide'),btn('Naam badlo',ask,false,'wide'),btn(sv.mute?'Music: band':'Music: chalu',()=>{sv.mute=!sv.mute;save();map()},false,'wide')];
+kids.push(btn('Dukaan (upgrade)',shop,false,'wide'));let now;
+CITY.forEach((c,ci)=>{const h=el('div',c.n+': '+c.tw);h.className='banner';h.style.background=c.bg;kids.push(h);
+const road=el('div','');road.className='road';const P=[50,76,50,24,50];
+road.innerHTML='<svg viewBox="0 0 100 370" preserveAspectRatio="none"><polyline points="'+P.map((x,i)=>x+','+(40+i*72)).join(' ')+'" fill="none" stroke="#fff6e0" stroke-opacity=".4" stroke-width="8" stroke-dasharray="10 8" vector-effect="non-scaling-stroke"/></svg>';
+P.forEach((x,i)=>{const n=ci*5+i,st=(sv.stars||{})[n]||0,b=btn(i==4?'Boss':i+1,()=>start(n),n>sv.open);b.append(el('small','★'.repeat(st)+'☆'.repeat(3-st)));b.style.left=x+'%';b.style.top=(40+i*72)+'px';road.append(b);if(n==sv.open)now=b});
+kids.push(road)});
+show(...kids);if(sv.open>2&&now)now.scrollIntoView({block:'center'})}
+function shop(){
+const kids=[el('h1','Dukaan'),el('p','Sikke: '+sv.coins)];
+for(const k in SHOP){const it=SHOP[k],l=sv[k],cost=it.c[l];
+kids.push(btn(it.n+' (level '+l+'/'+it.c.length+')'+(cost?': '+cost+' sikke':': full'),()=>{sv.coins-=cost;sv[k]++;save();shop()},!cost||sv.coins<cost,'wide'))}
+kids.push(btn('Wapas',map,false,'wide'));show(...kids)}
+function start(n){
+try{ac=ac||new AudioContext();ac.resume()}catch(e){}
+const city=Math.floor(n/5),boss=n%5==4;
+s={on:true,lv:n,city,boss,score:0,goal:boss?30+city*6:16+n*2,fever:0,bits:[],lives:3+sv.life,combo:0,x:.5,items:[],pops:[],t:0,next:.8,shake:0,monkey:-60};
+panel.hidden=true;pop(W/2,H*.4,boss?'Pehelwan: '+N()+', himmat hai?':'Chalo '+N()+'!','#ffe14d');s.pops[0].a=2}
+const TUNE=[392,440,523,440,587,523,440,392,330,392,440,523];let step=0;
+setInterval(()=>{if(!s.on||sv.mute||document.hidden)return;const f=TUNE[step++%TUNE.length];beep(s.fever>0?f*2:f,.14,'triangle');if(step%2)beep(98,.1)},230);
+function burst(x,y,col){for(let i=0;i<14;i++)s.bits.push({x,y,vx:Math.random()*300-150,vy:-Math.random()*260,a:1,c:col||['#ffb62e','#ff7ab0','#6fe0a0','#fff6e0'][i%4]})}
+function end(win){
+s.on=false;sv.coins+=s.score;
+if(win){const stars=Math.max(1,3-(3+sv.life-s.lives));sv.open=Math.max(sv.open,Math.min(24,s.lv+1));sv.stars=sv.stars||{};sv.stars[s.lv]=Math.max(stars,sv.stars[s.lv]||0);s.cheer=1.6;s.items=[];burst(bowlX(),H-120);burst(W/2,H*.4);setTimeout(()=>result(true,stars),1600)}
+save();if(!win)result(false,0)}
+function result(win,stars){
+const champ=win&&s.lv==24;
+const kids=[el('h1','★'.repeat(stars)+'☆'.repeat(3-stars)),el('h1',champ?N()+' hi Golgappa King hai!':win?(s.boss?N()+' ne Pehelwan ko pachhada!':'Shabash '+N()+'!'):'Arre '+N()+'! Phir se?'),el('p',s.score+' sikke kamaye. Kul: '+sv.coins)];
+if(win&&!champ)kids.push(btn('Agla level',()=>start(s.lv+1),false,'wide'));
+if(!win)kids.push(btn('Phir koshish karo',()=>start(s.lv),false,'wide'));
+kids.push(btn(N()+' ka dost: baat karo',chat,false,'wide'),btn('Dukaan',shop,false,'wide'),btn('Naksha',map,false,'wide'));show(...kids)}
+const move=e=>{const r=cv.getBoundingClientRect();s.x=Math.min(1,Math.max(0,(e.clientX-r.left)/W))};
+cv.onpointerdown=cv.onpointermove=move;
+const keys={};
+onkeydown=e=>{keys[e.key]=1;if(s.on&&e.key.startsWith('Arrow'))e.preventDefault()};
+onkeyup=e=>keys[e.key]=0;
+const half=()=>30+sv.bowl*6;
+const bowlX=()=>40+s.x*(W-80);
+const bossX=()=>W/2+Math.sin(s.t*(1+s.city*.2))*(W/2-50);
+function circle(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function drawItem(i){g.save();g.translate(i.x,i.y);
+if(i.k=='mirchi'){g.rotate(.5);g.fillStyle='#ff4d5a';g.beginPath();g.moveTo(-9,-15);g.quadraticCurveTo(18,-8,4,26);g.quadraticCurveTo(0,4,-12,-8);g.fill();g.strokeStyle='#6fe0a0';g.lineWidth=5;g.beginPath();g.moveTo(-6,-12);g.lineTo(-13,-22);g.stroke()}
+else if(i.k=='lassi'){g.fillStyle='#fff6e0';g.beginPath();g.moveTo(-15,-18);g.lineTo(15,-18);g.lineTo(10,20);g.lineTo(-10,20);g.fill();g.strokeStyle='#ff7ab0';g.lineWidth=5;g.beginPath();g.moveTo(2,-12);g.lineTo(12,-32);g.stroke()}
+else{circle(0,0,19,i.k=='gold'?'#ffe14d':'#d98a35');circle(-6,-7,6,i.k=='gold'?'#fffbd0':'#f0b060');g.fillStyle='#4a2508';g.beginPath();g.ellipse(2,-8,9,5,0,0,7);g.fill();circle(2,-8,3,'#6fe0a0')}
+g.restore()}
+function pop(x,y,t,c){s.pops.push({x,y,t,c,a:1})}
+function hurt(hot){if(hot)s.hot=1.2;s.lives--;s.combo=0;s.shake=.3;beep(110,.25,'sawtooth');if(s.lives<=0)end(false)}
+function landmark(c){g.save();g.translate(W/2,H-24);const k=Math.min(1.25,W/340);g.scale(k,k);g.fillStyle=g.strokeStyle='rgba(8,5,30,.45)';
+const R=(x,y,w,h)=>g.fillRect(x,y,w,h),D=(x,y,r)=>{g.beginPath();g.arc(x,y,r,Math.PI,0);g.fill()},L=(a,b,c,d,w)=>{g.lineWidth=w;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()};
+if(c==0){R(-160,-90,320,90);for(let x=-160;x<160;x+=22)R(x,-102,12,12);for(const x of[-62,62]){R(x-22,-170,44,80);D(x,-170,24);L(x,-194,x,-212,3)}R(-40,-135,80,45)}
+if(c==1){R(-130,-150,55,150);R(75,-150,55,150);R(-75,-175,35,175);R(40,-175,35,175);R(-40,-175,80,55);D(0,-175,36);D(-102,-150,18);D(102,-150,18)}
+if(c==2){R(-170,-45,340,10);for(const x of[-90,90]){R(x-9,-190,18,190);L(x,-190,x<0?-170:170,-45,6);L(x,-190,0,-95,6)}L(-90,-120,90,-120,6);for(let x=-150;x<=150;x+=30)L(x,-45,x,Math.abs(x)<90?-95-Math.abs(x)*.28:-60,3)}
+if(c==3){g.beginPath();g.ellipse(0,0,135,175,0,Math.PI,0);g.fill();R(-14,-192,28,20);D(0,-192,14);g.strokeStyle='rgba(255,246,224,.22)';L(-118,-20,-20,-170,4);L(118,-20,20,-170,4)}
+if(c==4){g.beginPath();g.moveTo(-55,-40);g.lineTo(-12,-230);g.lineTo(12,-230);g.lineTo(55,-40);g.fill();R(-90,-45,180,45);L(0,-230,0,-262,5);D(0,-228,16);for(const x of[-72,72]){g.beginPath();g.moveTo(x-18,-45);g.lineTo(x,-115);g.lineTo(x+18,-45);g.fill()}}
+g.restore()}
+function monu(x,y,h,dt){s.hot=Math.max(0,(s.hot||0)-dt);let j=0;if(s.cheer>0){s.cheer-=dt;j=-Math.abs(Math.sin(s.cheer*10))*18}
+g.save();g.translate(x,y+j);g.lineCap='round';g.strokeStyle='#d99a6c';g.lineWidth=8;
+for(const d of[-1,1]){g.beginPath();g.moveTo(d*14,66);g.lineTo(d*(h-4),14);g.stroke()}
+g.fillStyle='#ff7ab0';g.fillRect(-18,58,36,26-j);
+circle(0,46,17,s.hot>0?'#ff6a5a':'#e8b088');g.fillStyle='#241008';g.beginPath();g.arc(0,42,17,Math.PI,0);g.fill();circle(-6,46,2.5,'#241008');circle(6,46,2.5,'#241008');
+if(s.hot>0){circle(0,55,5,'#4a0808');for(const d of[-1,1])for(let i=0;i<3;i++)circle(d*(22+i*9),46-i*9-(1.2-s.hot)*14,5+i*2,'rgba(255,255,255,'+s.hot*.5+')')}
+else{g.strokeStyle='#241008';g.lineWidth=2;g.beginPath();g.arc(0,51,6,0,Math.PI);g.stroke()}
+g.fillStyle='#17134a';g.font='800 11px Baloo 2, sans-serif';g.textAlign='center';g.fillText(N().slice(0,6),0,74);g.restore()}
+function update(dt){
+s.t+=dt;s.next-=dt;
+if(keys.ArrowLeft)s.x=Math.max(0,s.x-dt*2);
+if(keys.ArrowRight)s.x=Math.min(1,s.x+dt*2);
+const n=s.lv,speed=H*(.5+n*.018)*(s.city==1?1.12:1),bx=bowlX(),by=H-104;
+if(s.next<=0){const r=Math.random(),m=s.fever>0?0:.3+n*.006;
+if(s.fever>0){s.fever-=dt;s.next=Math.min(s.next,.2)}
+s.items.push({x:s.boss?bossX():28+Math.random()*(W-56),y:s.boss?95:-30,k:r<m?'mirchi':r<m+(s.fever>0?.4:.05)?'gold':r<m+(s.fever>0?.4:.065)?'lassi':'puri'});
+s.next=s.fever>0?.2:Math.max(.27,.62-n*.016)}
+if(s.city==3){s.monkey+=W*.45*dt;if(s.monkey>W*2.2)s.monkey=-60}
+for(const i of s.items){
+const py=i.y;i.y+=speed*dt;
+if(s.city==2)i.x+=Math.sin(i.y/55)*70*dt;
+if(sv.magnet&&i.k!='mirchi'&&i.y>by-60-sv.magnet*50&&i.y<by)i.x+=Math.sign(bx-i.x)*Math.min(Math.abs(bx-i.x),sv.magnet*45*dt);
+i.x=Math.min(W-24,Math.max(24,i.x));
+if(s.city==3&&i.k!='mirchi'&&Math.abs(i.x-s.monkey)<28&&Math.abs(i.y-H*.5)<24){i.dead=1;pop(i.x,i.y,'Bandar le gaya!','#fff6e0')}
+else if(py<by+14&&i.y>=by-18&&Math.abs(i.x-bx)<half()+8){i.dead=1;
+if(i.k=='mirchi'){pop(bx,by-40,'Teekha!','#ff8a92');hurt(true)}
+else if(i.k=='lassi'){s.lives=Math.min(3+sv.life,s.lives+1);pop(bx,by-40,'Aah, lassi!','#fff6e0');beep(520,.3)}
+else{s.combo++;const p=(i.k=='gold'?5:1)*(s.combo>=10?2:1);s.score+=p*(s.fever>0?2:1);burst(bx,by-10,i.k=='gold'?'#ffe14d':0);pop(bx,by-40,'+'+p*(s.fever>0?2:1),'#ffb62e');
+if(s.combo%12==0){s.fever=5;s.shake=.3;pop(W/2,H*.35,N()+' FEVER!','#ffe14d');s.pops[s.pops.length-1].a=2}beep(400+Math.min(s.combo,20)*30)}}
+else if(i.y>H+25){i.dead=1;if(s.fever<=0&&(i.k=='puri'||i.k=='gold')){pop(i.x,H-30,'Gir gaya!','#ff8a92');hurt()}}
+if(!s.on)return}
+s.items=s.items.filter(i=>!i.dead);
+if(s.score>=s.goal){beep(800,.4);end(true)}}
+function draw(dt){
+g.save();
+if(s.shake>0){s.shake-=dt;g.translate(Math.random()*8-4,Math.random()*8-4)}
+const c=CITY[s.city||0];
+g.fillStyle=s.on&&s.fever>0?'hsl('+(s.t*220%360)+',60%,28%)':c.bg;g.fillRect(-8,-8,W+16,H+16);
+for(let i=0;i<30;i++)circle((i*137)%W,(i*71)%(H*.6),1.5,'rgba(255,246,224,.55)');
+landmark(s.city||0);
+for(let i=0;i<12;i++)circle(i*W/11,52+Math.sin(i/11*Math.PI)*18,4,['#ffb62e','#ff7ab0','#6fe0a0'][i%3]);
+g.fillStyle='rgba(0,0,0,.35)';g.fillRect(-8,H-24,W+16,40);
+if(s.city==1){g.strokeStyle='rgba(180,220,255,.35)';g.lineWidth=2;for(let i=0;i<30;i++){const x=(i*97)%W,y=(i*53+(s.t||0)*600)%H;g.beginPath();g.moveTo(x,y);g.lineTo(x-4,y+14);g.stroke()}}
+if(s.boss){const x=bossX();circle(x,100,30,'#e0a070');circle(x-10,94,4,'#241008');circle(x+10,94,4,'#241008');g.strokeStyle='#241008';g.lineWidth=6;g.beginPath();g.moveTo(x-20,112);g.quadraticCurveTo(x,100,x+20,112);g.stroke();g.fillStyle='#ff4d5a';g.fillRect(x-28,66,56,12)}
+s.items.forEach(drawItem);
+s.bits=(s.bits||[]).filter(b=>{b.vy+=600*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.a-=dt*1.5;g.globalAlpha=Math.max(0,b.a);circle(b.x,b.y,4,b.c);return b.a>0});g.globalAlpha=1;
+if(s.city==3){const x=s.monkey,y=H*.5;circle(x-18,y-10,9,'#a86b3c');circle(x+18,y-10,9,'#a86b3c');circle(x,y,20,'#8a5028');circle(x,y+4,13,'#e8b88a');circle(x-5,y,3,'#241008');circle(x+5,y,3,'#241008')}
+if(s.city==4){const f=g.createLinearGradient(0,H*.3,0,H*.65);f.addColorStop(0,'rgba(220,215,205,0)');f.addColorStop(.5,'rgba(220,215,205,.93)');f.addColorStop(1,'rgba(220,215,205,0)');g.fillStyle=f;g.fillRect(-8,H*.3,W+16,H*.35)}
+const bx=bowlX(),by=H-104,h=half();
+monu(bx,by,h,dt);
+g.fillStyle='#6fe0a0';g.beginPath();g.ellipse(bx,by,h,32,0,0,Math.PI);g.fill();
+g.fillStyle='#2f8f63';g.beginPath();g.ellipse(bx,by,h,7,0,0,7);g.fill();
+g.textAlign='center';g.fillStyle='#fff6e0';g.font='800 16px Baloo 2, sans-serif';
+if(s.on&&s.combo>1)g.fillText('Combo x'+s.combo,W/2,H*.12+20);
+g.font='800 20px Baloo 2, sans-serif';
+s.pops=s.pops.filter(p=>{p.y-=40*dt;p.a-=dt;g.globalAlpha=Math.max(0,p.a);g.fillStyle=p.c;g.fillText(p.t,Math.min(W-80,Math.max(80,p.x)),p.y);return p.a>0});
+g.globalAlpha=1;g.fillStyle='#fff6e0';
+if(s.on){g.textAlign='left';g.fillText(c.n+' '+(s.boss?'Boss':s.lv%5+1),10,26);g.textAlign='center';g.fillText(s.score+' / '+s.goal,W/2,26);
+for(let i=0;i<s.lives;i++)circle(W-16-i*20,20,8,'#ff4d5a')}
+g.restore()}
+let last=0;
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(s.on&&!document.hidden)update(dt);draw(s.on||s.cheer>0?dt:0);requestAnimationFrame(loop)}
+sv.name?map():ask();requestAnimationFrame(loop);
+</script>
+
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
